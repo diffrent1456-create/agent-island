@@ -147,12 +147,18 @@ struct LockScreenView: View {
             .frame(width: 42, height: 42)
 
             VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 6) {
-                    Text("Claude Code").font(.headline)
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    // Never wraps: the project name gives up space (and truncates) instead.
+                    Text("Claude Code")
+                        .font(.headline)
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
                     Text("· \(state.project)")
                         .font(.subheadline)
                         .foregroundStyle(.white.opacity(0.6))
                         .lineLimit(1)
+                        .truncationMode(.tail)
+                        .layoutPriority(-1)
                 }
                 Text(state.detail.isEmpty ? state.phase.label : state.detail)
                     .font(.subheadline)
