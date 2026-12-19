@@ -4,6 +4,7 @@
 //   node pair.js            create a pairing (once) and print the pairing link
 //   node pair.js --new      throw away the old pairing and make a new one
 //   node pair.js --test     send a fake "working → done" sequence to the phone
+//   node pair.js --clear    remove a stuck test session from the phone
 //   node pair.js --link     print only the pairing link (for QR tools)
 'use strict';
 
@@ -24,21 +25,38 @@ async function main() {
     return;
   }
 
+  // Always the same session id, so an interrupted test can be cleaned up with --clear.
+  const sid = 'agent-island-test';
+  const send = async (ev, detail, extra = {}) => {
+    const status = await core.publish(
+      cfg,
+      core.encrypt(cfg, { v: 1, sid, ev, project: 'agent-island-test', detail, ts: Date.now(), ...extra }),
+    );
+    console.log(`${ev.padEnd(9)} -> HTTP ${status}`);
+  };
+
+  if (args.includes('--clear')) {
+    await send('end', '');
+    return;
+  }
+
   if (args.includes('--test')) {
-    const sid = 'test-' + Date.now();
-    const send = async (ev, detail, extra = {}) => {
-      const status = await core.publish(
-        cfg,
-        core.encrypt(cfg, { v: 1, sid, ev, project: 'agent-island-test', detail, ts: Date.now(), ...extra }),
-      );
-      console.log(`${ev.padEnd(9)} -> HTTP ${status}`);
+    // If this script is stopped part-way, don't leave the phone stuck on "Thinking…".
+    let finished = false;
+    const bail = async () => {
+      if (!finished) await send('end', '').catch(() => {});
+      process.exit(1);
     };
+    process.on('SIGINT', bail);
+    process.on('SIGTERM', bail);
+
     await send('working', 'Thinking…', { prompt: 'Test from your PC' });
     await new Promise((r) => setTimeout(r, 6000));
     await send('tool', 'Bash: npm test');
     await new Promise((r) => setTimeout(r, 6000));
-    // No "end" here: let the app's Done timing (15 s after unlock) clear it.
+    // No "end" after this: the app clears "Done" itself (5 s after unlock).
     await send('done', 'Done');
+    finished = true;
     return;
   }
 

@@ -49,9 +49,10 @@ final class AppModel: ObservableObject {
     /// End the Live Activity when nothing is running (so the island is truly empty) and start a
     /// new one when Claude starts working. Turned off automatically if iOS refuses to start one
     /// from the background on this phone.
-    @Published var hideWhenIdle: Bool = UserDefaults.standard.object(forKey: "hideWhenIdle") as? Bool ?? true {
+    @Published var hideWhenIdle: Bool = UserDefaults.standard.object(forKey: "hideWhenIdle.v2") as? Bool ?? true {
         didSet {
-            UserDefaults.standard.set(hideWhenIdle, forKey: "hideWhenIdle")
+            UserDefaults.standard.set(hideWhenIdle, forKey: "hideWhenIdle.v2")
+            if hideWhenIdle { bgStartFailures = 0 }
             Task { await refreshActivity(alert: false, force: true) }
         }
     }
@@ -405,20 +406,47 @@ final class AppModel: ObservableObject {
             activityStatus = "Running"
             let bg = UIApplication.shared.applicationState != .active
             addLog(bg ? "Live Activity started from background ✓" : "Live Activity started")
+            bgStartFailures = 0
+            retryTask?.cancel()
+            retryTask = nil
             return true
         } catch {
-            activityStatus = "Stopped — open the app to restart it"
-            addLog("Couldn't start Live Activity: \(error.localizedDescription)")
+            activityStatus = "Stopped — retrying…"
+            addLog("Couldn't start Live Activity: \(String(describing: error))")
             if UIApplication.shared.applicationState != .active {
-                if hideWhenIdle {
-                    // This phone won't start Live Activities from the background:
-                    // keep one running permanently from now on instead of hiding it.
+                bgStartFailures += 1
+                if hideWhenIdle, bgStartFailures >= maxBackgroundFailures {
+                    // Several background starts in a row failed: this phone (right now) won't
+                    // allow them, so keep one running permanently instead of hiding it.
                     hideWhenIdle = false
-                    addLog("iOS blocks background starts here — keeping the Live Activity always on")
+                    addLog("Background starts keep failing — keeping the Live Activity always on (turn \"Hide the island when idle\" back on to retry)")
+                    notifyRestartNeeded()
+                } else {
+                    scheduleStartRetry()
                 }
-                notifyRestartNeeded()
             }
             return false
+        }
+    }
+
+    // Background start retries: a single failure is often transient (e.g. the phone was
+    // mid-transition), so retry a few times before giving up on hiding.
+    private let maxBackgroundFailures = 4
+    private var retryTask: Task<Void, Never>?
+    private var bgStartFailures: Int {
+        get { UserDefaults.standard.integer(forKey: "bgStartFailures") }
+        set { UserDefaults.standard.set(newValue, forKey: "bgStartFailures") }
+    }
+
+    private func scheduleStartRetry() {
+        guard retryTask == nil else { return }
+        let delays: [UInt64] = [3, 10, 30]
+        let delay = delays[min(max(bgStartFailures - 1, 0), delays.count - 1)]
+        retryTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: delay * 1_000_000_000)
+            guard let self, !Task.isCancelled else { return }
+            self.retryTask = nil
+            await self.refreshActivity(alert: false, force: true)
         }
     }
 

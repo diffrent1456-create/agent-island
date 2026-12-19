@@ -26,25 +26,21 @@ struct AgentLiveActivity: Widget {
         } dynamicIsland: { context in
             let s = context.state
             return DynamicIsland {
-                // Priority gives the title the extra width so "Claude Code" isn't cut off.
-                DynamicIslandExpandedRegion(.leading, priority: 1) {
-                    HStack(spacing: 6) {
-                        CodeMark(size: 17)
-                        Text("Claude Code")
-                            .font(.system(.subheadline, design: .rounded).weight(.semibold))
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.8)
-                            .layoutPriority(1)
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.leading, 4)
+                // Top row (beside the camera) holds only the icon and the timer, which always fit.
+                // Everything with text sits underneath the camera, so nothing gets cut off.
+                DynamicIslandExpandedRegion(.leading) {
+                    CodeMark(size: 18)
+                        .padding(.leading, 6)
                 }
                 DynamicIslandExpandedRegion(.trailing) {
                     StatusBadge(state: s, large: true)
-                        .padding(.trailing, 4)
+                        .padding(.trailing, 6)
                 }
                 DynamicIslandExpandedRegion(.bottom) {
                     VStack(alignment: .leading, spacing: 3) {
+                        Text("Claude Code")
+                            .font(.system(.headline, design: .rounded))
+                            .lineLimit(1)
                         HStack(spacing: 6) {
                             Image(systemName: "folder.fill")
                                 .font(.caption2)
