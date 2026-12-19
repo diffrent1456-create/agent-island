@@ -26,14 +26,17 @@ struct AgentLiveActivity: Widget {
         } dynamicIsland: { context in
             let s = context.state
             return DynamicIsland {
-                DynamicIslandExpandedRegion(.leading) {
+                // Priority gives the title the extra width so "Claude Code" isn't cut off.
+                DynamicIslandExpandedRegion(.leading, priority: 1) {
                     HStack(spacing: 6) {
-                        CodeMark(size: 18)
+                        CodeMark(size: 17)
                         Text("Claude Code")
                             .font(.system(.subheadline, design: .rounded).weight(.semibold))
                             .lineLimit(1)
-                            .fixedSize()
+                            .minimumScaleFactor(0.8)
+                            .layoutPriority(1)
                     }
+                    .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.leading, 4)
                 }
                 DynamicIslandExpandedRegion(.trailing) {
@@ -50,7 +53,7 @@ struct AgentLiveActivity: Widget {
                                 .font(.subheadline.weight(.medium))
                                 .lineLimit(1)
                             if s.workingCount > 1 {
-                                Text("+\(s.workingCount - 1) more")
+                                Text("+\(s.workingCount - 1) working")
                                     .font(.caption2)
                                     .foregroundStyle(.secondary)
                             }

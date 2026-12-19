@@ -97,7 +97,7 @@ final class AppModel: ObservableObject {
     }
 
     /// How long "Done" stays in the island once the phone is unlocked.
-    private let doneDisplaySeconds: UInt64 = 15
+    private let doneDisplaySeconds: UInt64 = 5
 
     private var streamTask: Task<Void, Never>?
     private var doneTimer: Task<Void, Never>?
@@ -480,9 +480,9 @@ final class AppModel: ObservableObject {
 
     // MARK: "Done" timing
     //
-    // Unlocked: "Done" stays 15 s, then the island clears.
-    // Locked:   "Done" stays until the phone is unlocked, then 15 s more.
-    // Locking again before the 15 s are up pauses it until the next unlock.
+    // Unlocked: "Done" stays 5 s, then the island clears.
+    // Locked:   "Done" stays until the phone is unlocked, then 5 s more.
+    // Locking again before the 5 s are up pauses it until the next unlock.
 
     private func updateDoneTimer(for state: AgentActivityAttributes.ContentState) {
         guard state.phase == .done else {
@@ -522,7 +522,7 @@ final class AppModel: ObservableObject {
 
     private func lockChanged(_ locked: Bool) {
         if locked {
-            // Phone locked before the 15 s ran out: keep "Done" until the next unlock.
+            // Phone locked before the 5 s ran out: keep "Done" until the next unlock.
             if doneTimer != nil {
                 doneTimer?.cancel()
                 doneTimer = nil
