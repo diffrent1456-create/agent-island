@@ -31,7 +31,9 @@ targets:
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         NSSupportsLiveActivities: true
-        UIBackgroundModes: [audio, fetch]
+        UIBackgroundModes: [audio, fetch, location]
+        NSLocationWhenInUseUsageDescription: Agent Island uses low-accuracy location only to keep running in the background so your Dynamic Island stays live. Your location is never stored or sent.
+        NSLocationAlwaysAndWhenInUseUsageDescription: Choose Always so Agent Island can keep the Dynamic Island live while your phone is locked. Your location is never stored or sent.
         BGTaskSchedulerPermittedIdentifiers: [com.agentisland.refresh]
         LSApplicationQueriesSchemes: [claude]
         UILaunchScreen: {}

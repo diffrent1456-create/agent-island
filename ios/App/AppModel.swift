@@ -35,6 +35,55 @@ final class AppModel: ObservableObject {
         didSet {
             UserDefaults.standard.set(keepAliveEnabled, forKey: "keepAlive")
             keepAliveEnabled ? KeepAlive.shared.start() : KeepAlive.shared.stop()
+            refreshKeepAliveStatus()
+        }
+    }
+    @Published var locationKeepAliveEnabled: Bool = UserDefaults.standard.object(forKey: "locationKeepAlive") as? Bool ?? true {
+        didSet {
+            UserDefaults.standard.set(locationKeepAliveEnabled, forKey: "locationKeepAlive")
+            locationKeepAliveEnabled ? LocationKeepAlive.shared.start() : LocationKeepAlive.shared.stop()
+            refreshKeepAliveStatus()
+        }
+    }
+    @Published var keepAliveStatus = ""
+
+    func refreshKeepAliveStatus() {
+        var parts: [String] = []
+        if keepAliveEnabled {
+            parts.append(KeepAlive.shared.isRunning ? "Audio ✓" : "Audio ✗ \(KeepAlive.shared.lastError ?? "")")
+        }
+        if locationKeepAliveEnabled {
+            parts.append("Location: \(LocationKeepAlive.shared.statusText)")
+        }
+        keepAliveStatus = parts.isEmpty ? "Off" : parts.joined(separator: " · ")
+    }
+
+    private func startKeepAlives() {
+        if keepAliveEnabled { KeepAlive.shared.start() }
+        if locationKeepAliveEnabled { LocationKeepAlive.shared.start() }
+        refreshKeepAliveStatus()
+    }
+
+    // Suspension detector: a heartbeat every 10 s; a big gap means iOS froze the app.
+    private var heartbeatTask: Task<Void, Never>?
+    private var lastBeat = Date()
+
+    private func startHeartbeat() {
+        heartbeatTask?.cancel()
+        lastBeat = Date()
+        heartbeatTask = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 10 * 1_000_000_000)
+                guard let self else { return }
+                let now = Date()
+                let gap = now.timeIntervalSince(self.lastBeat)
+                if gap > 40 {
+                    let f = DateFormatter()
+                    f.dateFormat = "HH:mm:ss"
+                    self.addLog("⚠︎ iOS suspended the app for \(Int(gap)) s (from \(f.string(from: self.lastBeat)))")
+                }
+                self.lastBeat = now
+            }
         }
     }
 
@@ -79,18 +128,21 @@ final class AppModel: ObservableObject {
         }
         LockMonitor.shared.start()
         startMaintenance()
+        startHeartbeat()
     }
 
     func didBecomeActive() {
         lockChanged(false)
-        if keepAliveEnabled { KeepAlive.shared.start() }
+        startKeepAlives()
         ensureHubActivity()
         startStreamIfNeeded()
         UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in }
     }
 
     func didEnterBackground() {
+        startKeepAlives()
         AppModel.scheduleBackgroundRefresh()
+        addLog("Went to background — \(keepAliveStatus)")
     }
 
     /// Tapping the Live Activity lands here; hand off to the Claude app.
@@ -115,6 +167,7 @@ final class AppModel: ObservableObject {
                 try? await Task.sleep(nanoseconds: 120 * 1_000_000_000)
                 guard let self else { return }
                 if self.keepAliveEnabled, !KeepAlive.shared.isRunning { KeepAlive.shared.start() }
+                self.refreshKeepAliveStatus()
                 self.startStreamIfNeeded()
                 await self.rotateHubIfOld()
                 if self.liveActivities().isEmpty { _ = self.ensureHubActivity() }
@@ -124,7 +177,8 @@ final class AppModel: ObservableObject {
 
     /// Background App Refresh: if iOS suspended us, catch up on missed events and restart everything.
     func backgroundCatchUp() async {
-        if keepAliveEnabled { KeepAlive.shared.start() }
+        addLog("Background refresh woke the app")
+        startKeepAlives()
         startStreamIfNeeded()
         guard let p = pairing, let key = p.symmetricKey,
               var comps = URLComponents(string: "\(p.server)/\(p.topic)/json") else { return }

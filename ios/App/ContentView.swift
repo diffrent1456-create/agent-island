@@ -67,6 +67,12 @@ struct StatusView: View {
                 Text("Needed for live updates while the phone is locked. Uses a little extra battery.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
+                Toggle("Extra-reliable (uses location)", isOn: $model.locationKeepAliveEnabled)
+                Text("Low-accuracy location keeps iOS from freezing the app. Choose “Always” when asked. Your location is never used or sent.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                LabeledContent("Background", value: model.keepAliveStatus)
+                    .font(.caption)
                 Toggle("Tapping the island opens Claude", isOn: $model.openClaudeOnTap)
             }
 
