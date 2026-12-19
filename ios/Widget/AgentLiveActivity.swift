@@ -9,105 +9,128 @@ struct AgentIslandWidgetBundle: WidgetBundle {
     }
 }
 
+/// Claude-ish orange used for the brand mark.
+let claudeOrange = Color(red: 0.85, green: 0.47, blue: 0.34)
+
+/// Tapping the Live Activity opens Agent Island with this link, which hands off to the Claude app.
+/// (Widgets can only open their own app directly.)
+private let openClaudeURL = URL(string: "agentisland://open-claude")
+
 struct AgentLiveActivity: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: AgentActivityAttributes.self) { context in
             LockScreenView(state: context.state)
-                .activityBackgroundTint(Color.black.opacity(0.75))
+                .activityBackgroundTint(Color.black.opacity(0.8))
                 .activitySystemActionForegroundColor(.white)
                 .widgetURL(openClaudeURL)
         } dynamicIsland: { context in
             let s = context.state
             return DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) {
-                    PhaseIcon(phase: s.phase, size: 22)
-                        .padding(.leading, 4)
+                    HStack(spacing: 6) {
+                        CodeMark(size: 18)
+                        Text("Claude Code")
+                            .font(.system(.subheadline, design: .rounded).weight(.semibold))
+                            .lineLimit(1)
+                            .fixedSize()
+                    }
+                    .padding(.leading, 4)
                 }
                 DynamicIslandExpandedRegion(.trailing) {
-                    TrailingStatus(state: s)
-                        .font(.system(.body, design: .rounded).weight(.semibold))
+                    StatusBadge(state: s, large: true)
                         .padding(.trailing, 4)
                 }
-                DynamicIslandExpandedRegion(.center) {
-                    Text(s.project)
-                        .font(.headline)
-                        .lineLimit(1)
-                }
                 DynamicIslandExpandedRegion(.bottom) {
-                    VStack(alignment: .leading, spacing: 4) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        HStack(spacing: 6) {
+                            Image(systemName: "folder.fill")
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                            Text(s.project)
+                                .font(.subheadline.weight(.medium))
+                                .lineLimit(1)
+                            if s.workingCount > 1 {
+                                Text("+\(s.workingCount - 1) more")
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
                         Text(s.detail.isEmpty ? s.phase.label : s.detail)
-                            .font(.subheadline)
+                            .font(.caption)
                             .foregroundStyle(s.phase.color)
                             .lineLimit(1)
                         if !s.prompt.isEmpty {
                             Text("“\(s.prompt)”")
-                                .font(.caption)
+                                .font(.caption2)
                                 .foregroundStyle(.secondary)
                                 .lineLimit(1)
                         }
-                        if s.workingCount > 1 {
-                            Text("\(s.workingCount) agents working")
-                                .font(.caption2)
-                                .foregroundStyle(.secondary)
-                        }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 4)
+                    .padding(.horizontal, 6)
+                    .padding(.top, 2)
                 }
             } compactLeading: {
-                // Idle = nothing in the island (it looks like a normal, empty island).
-                if s.phase != .idle {
-                    PhaseIcon(phase: s.phase, size: 14)
-                }
+                CodeMark(size: 13)
+                    .padding(.leading, 2)
             } compactTrailing: {
-                if s.phase != .idle {
-                    TrailingStatus(state: s)
-                        .font(.system(size: 13, weight: .semibold, design: .rounded))
-                        .frame(maxWidth: 46)
-                }
+                StatusBadge(state: s, large: false)
             } minimal: {
-                if s.phase != .idle {
-                    PhaseIcon(phase: s.phase, size: 14)
-                }
+                CodeMark(size: 12, color: s.phase == .working ? claudeOrange : s.phase.color)
             }
-            .keylineTint(s.phase.color)
+            .keylineTint(claudeOrange)
             .widgetURL(openClaudeURL)
         }
     }
 }
 
-/// Tapping the Live Activity opens Agent Island with this link, which hands off to the Claude app.
-/// (Widgets can only open their own app directly.)
-private let openClaudeURL = URL(string: "agentisland://open-claude")
-
-struct PhaseIcon: View {
-    let phase: AgentPhase
+/// The `</>` Claude Code mark.
+struct CodeMark: View {
     let size: CGFloat
+    var color: Color = claudeOrange
 
     var body: some View {
-        Image(systemName: phase.symbol)
+        Image(systemName: "chevron.left.forwardslash.chevron.right")
             .font(.system(size: size, weight: .bold))
-            .foregroundStyle(phase.color)
+            .foregroundStyle(color)
     }
 }
 
-/// Elapsed timer while working, otherwise a short status word.
-struct TrailingStatus: View {
+/// Right-hand status: elapsed timer while working, otherwise a short state.
+struct StatusBadge: View {
     let state: AgentActivityAttributes.ContentState
+    let large: Bool
 
     var body: some View {
+        let font: Font = large
+            ? .system(.body, design: .rounded).weight(.semibold)
+            : .system(size: 13, weight: .semibold, design: .rounded)
         switch state.phase {
         case .working:
             Text(timerInterval: state.startedAt...Date.distantFuture, countsDown: false)
+                .font(font)
                 .monospacedDigit()
                 .multilineTextAlignment(.trailing)
-                .foregroundStyle(state.phase.color)
+                .foregroundStyle(claudeOrange)
+                .frame(maxWidth: large ? 70 : 44, alignment: .trailing)
         case .attention:
-            Text("You").foregroundStyle(state.phase.color)
+            Label(large ? "Needs you" : "You", systemImage: "hand.raised.fill")
+                .labelStyle(.titleAndIcon)
+                .font(font)
+                .foregroundStyle(state.phase.color)
         case .done:
-            Text("Done").foregroundStyle(state.phase.color)
+            if large {
+                Label("Done", systemImage: "checkmark.circle.fill")
+                    .labelStyle(.titleAndIcon)
+                    .font(font)
+                    .foregroundStyle(state.phase.color)
+            } else {
+                Image(systemName: "checkmark.circle.fill")
+                    .font(font)
+                    .foregroundStyle(state.phase.color)
+            }
         case .idle:
-            Text("Idle").foregroundStyle(.secondary)
+            Text("Idle").font(font).foregroundStyle(.secondary)
         }
     }
 }
@@ -118,21 +141,19 @@ struct LockScreenView: View {
     var body: some View {
         HStack(spacing: 12) {
             ZStack {
-                Circle().fill(state.phase.color.opacity(0.18))
-                PhaseIcon(phase: state.phase, size: 20)
+                RoundedRectangle(cornerRadius: 11, style: .continuous)
+                    .fill(claudeOrange.opacity(0.18))
+                CodeMark(size: 17)
             }
             .frame(width: 42, height: 42)
 
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 6) {
-                    Text(state.project).font(.headline).lineLimit(1)
-                    if state.workingCount > 1 {
-                        Text("+\(state.workingCount - 1)")
-                            .font(.caption2.weight(.bold))
-                            .padding(.horizontal, 5)
-                            .padding(.vertical, 1)
-                            .background(Capsule().fill(Color.white.opacity(0.15)))
-                    }
+                    Text("Claude Code").font(.headline)
+                    Text("· \(state.project)")
+                        .font(.subheadline)
+                        .foregroundStyle(.white.opacity(0.6))
+                        .lineLimit(1)
                 }
                 Text(state.detail.isEmpty ? state.phase.label : state.detail)
                     .font(.subheadline)
@@ -146,9 +167,7 @@ struct LockScreenView: View {
                 }
             }
             Spacer(minLength: 0)
-            TrailingStatus(state: state)
-                .font(.system(.title3, design: .rounded).weight(.semibold))
-                .frame(maxWidth: 80, alignment: .trailing)
+            StatusBadge(state: state, large: true)
         }
         .foregroundStyle(.white)
         .padding(14)

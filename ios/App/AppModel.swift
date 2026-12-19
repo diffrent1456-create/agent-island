@@ -46,6 +46,15 @@ final class AppModel: ObservableObject {
         }
     }
     @Published var keepAliveStatus = ""
+    /// End the Live Activity when nothing is running (so the island is truly empty) and start a
+    /// new one when Claude starts working. Turned off automatically if iOS refuses to start one
+    /// from the background on this phone.
+    @Published var hideWhenIdle: Bool = UserDefaults.standard.object(forKey: "hideWhenIdle") as? Bool ?? true {
+        didSet {
+            UserDefaults.standard.set(hideWhenIdle, forKey: "hideWhenIdle")
+            Task { await refreshActivity(alert: false, force: true) }
+        }
+    }
 
     func refreshKeepAliveStatus() {
         var parts: [String] = []
@@ -374,6 +383,10 @@ final class AppModel: ObservableObject {
             Task { await refreshActivity(alert: false, force: true) }
             return true
         }
+        if hideWhenIdle, currentState().phase == .idle {
+            activityStatus = "Hidden until Claude works"
+            return true
+        }
         return startNewHub()
     }
 
@@ -390,12 +403,21 @@ final class AppModel: ObservableObject {
             lastShown = state
             hubStartedAt = Date()
             activityStatus = "Running"
-            addLog("Live Activity started")
+            let bg = UIApplication.shared.applicationState != .active
+            addLog(bg ? "Live Activity started from background ✓" : "Live Activity started")
             return true
         } catch {
             activityStatus = "Stopped — open the app to restart it"
             addLog("Couldn't start Live Activity: \(error.localizedDescription)")
-            if UIApplication.shared.applicationState != .active { notifyRestartNeeded() }
+            if UIApplication.shared.applicationState != .active {
+                if hideWhenIdle {
+                    // This phone won't start Live Activities from the background:
+                    // keep one running permanently from now on instead of hiding it.
+                    hideWhenIdle = false
+                    addLog("iOS blocks background starts here — keeping the Live Activity always on")
+                }
+                notifyRestartNeeded()
+            }
             return false
         }
     }
@@ -422,6 +444,18 @@ final class AppModel: ObservableObject {
     private func refreshActivity(alert: Bool, force: Bool = false) async {
         let state = currentState()
         updateDoneTimer(for: state)
+        if hideWhenIdle, state.phase == .idle {
+            // Nothing running: end the Live Activity so the Dynamic Island is truly empty.
+            let live = liveActivities()
+            for a in live {
+                await a.end(ActivityContent(state: state, staleDate: nil), dismissalPolicy: .immediate)
+            }
+            if !live.isEmpty { addLog("Island cleared") }
+            hub = nil
+            lastShown = nil
+            activityStatus = "Hidden until Claude works"
+            return
+        }
         if hub == nil || !(hub!.activityState == .active || hub!.activityState == .stale) {
             // iOS ended it (8 h limit, user swiped it away…) — try to bring it back right away.
             hub = nil

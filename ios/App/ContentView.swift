@@ -74,6 +74,10 @@ struct StatusView: View {
                 LabeledContent("Background", value: model.keepAliveStatus)
                     .font(.caption)
                 Toggle("Tapping the island opens Claude", isOn: $model.openClaudeOnTap)
+                Toggle("Hide the island when idle", isOn: $model.hideWhenIdle)
+                Text("Removes the Live Activity when nothing is running. Turns itself off if iOS won't let the app start a new one in the background.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
             }
 
             Section("Sessions") {
