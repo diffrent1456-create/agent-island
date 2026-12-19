@@ -33,7 +33,7 @@ node <path-to>\agent-island\pc\pair.js
 ### 2. iPhone
 
 1. GitHub Actions builds `AgentIsland.ipa` on every push to `main` (Actions tab → artifact, or the Releases page).
-2. Import it into **Feather**, sign, install.
+2. In **Feather** → Sources → Add Source: `https://github.com/diffrent1456-create/agent-island/releases/latest/download/source.json` (or Library → + → Import from URL with the `.ipa` link). Sign and install.
 3. Open the pairing link on the phone (scan the QR code with the Camera app, or paste it into the app).
 4. Keep **Keep running in background** on.
 
