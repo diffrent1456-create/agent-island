@@ -133,10 +133,10 @@ final class LocationKeepAlive: NSObject, CLLocationManagerDelegate {
         manager.allowsBackgroundLocationUpdates = true
         manager.showsBackgroundLocationIndicator = false
         manager.startUpdatingLocation()
-        // Must be created while in the foreground; it keeps background location going.
-        if backgroundSession == nil {
-            backgroundSession = CLBackgroundActivitySession()
-        }
+        // Note: no CLBackgroundActivitySession — it forces a blue location pill into the
+        // Dynamic Island. With "Always" permission the classic approach runs without it.
+        backgroundSession?.invalidate()
+        backgroundSession = nil
     }
 
     func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
