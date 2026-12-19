@@ -15,6 +15,7 @@ struct AgentLiveActivity: Widget {
             LockScreenView(state: context.state)
                 .activityBackgroundTint(Color.black.opacity(0.75))
                 .activitySystemActionForegroundColor(.white)
+                .widgetURL(openClaudeURL)
         } dynamicIsland: { context in
             let s = context.state
             return DynamicIsland {
@@ -70,9 +71,14 @@ struct AgentLiveActivity: Widget {
                 }
             }
             .keylineTint(s.phase.color)
+            .widgetURL(openClaudeURL)
         }
     }
 }
+
+/// Tapping the Live Activity opens Agent Island with this link, which hands off to the Claude app.
+/// (Widgets can only open their own app directly.)
+private let openClaudeURL = URL(string: "agentisland://open-claude")
 
 struct PhaseIcon: View {
     let phase: AgentPhase

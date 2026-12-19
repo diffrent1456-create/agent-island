@@ -9,6 +9,7 @@ final class KeepAlive {
 
     private var player: AVAudioPlayer?
     private var observer: NSObjectProtocol?
+    private var resetObserver: NSObjectProtocol?
 
     var isRunning: Bool { player?.isPlaying ?? false }
 
@@ -35,6 +36,15 @@ final class KeepAlive {
                 guard let raw = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt,
                       AVAudioSession.InterruptionType(rawValue: raw) == .ended else { return }
                 self?.player?.play()
+            }
+        }
+        if resetObserver == nil {
+            // The system audio daemon restarted: old players are dead, build a new one.
+            resetObserver = NotificationCenter.default.addObserver(
+                forName: AVAudioSession.mediaServicesWereResetNotification, object: nil, queue: .main
+            ) { [weak self] _ in
+                self?.player = nil
+                self?.start()
             }
         }
     }

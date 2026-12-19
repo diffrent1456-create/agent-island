@@ -1,7 +1,10 @@
 import ActivityKit
+import BackgroundTasks
 import CryptoKit
 import Foundation
 import SwiftUI
+import UIKit
+import UserNotifications
 
 struct SessionInfo: Identifiable, Equatable {
     let id: String
@@ -17,7 +20,13 @@ struct SessionInfo: Identifiable, Equatable {
 
 @MainActor
 final class AppModel: ObservableObject {
+    static let shared = AppModel()
+    static let refreshTaskId = "com.agentisland.refresh"
+
     @Published var pairing: Pairing? = Pairing.load()
+    @Published var openClaudeOnTap: Bool = UserDefaults.standard.object(forKey: "openClaudeOnTap") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(openClaudeOnTap, forKey: "openClaudeOnTap") }
+    }
     @Published var connection = "Not connected"
     @Published var sessions: [String: SessionInfo] = [:]
     @Published var activityStatus = "Not started"
@@ -38,9 +47,16 @@ final class AppModel: ObservableObject {
     private var doneKey: Date?
     private var hub: Activity<AgentActivityAttributes>?
     private var lastShown: AgentActivityAttributes.ContentState?
+    private var maintenanceTask: Task<Void, Never>?
+    private var lastRestartNotice: Date?
     private var lastMessageId: String? {
         get { UserDefaults.standard.string(forKey: "lastMessageId") }
         set { UserDefaults.standard.set(newValue, forKey: "lastMessageId") }
+    }
+    /// When the current hub Live Activity was started (iOS ends them after ~8 h).
+    private var hubStartedAt: Date? {
+        get { UserDefaults.standard.object(forKey: "hubStartedAt") as? Date }
+        set { UserDefaults.standard.set(newValue, forKey: "hubStartedAt") }
     }
 
     private lazy var urlSession: URLSession = {
@@ -62,6 +78,7 @@ final class AppModel: ObservableObject {
             Task { @MainActor in self?.lockChanged(locked) }
         }
         LockMonitor.shared.start()
+        startMaintenance()
     }
 
     func didBecomeActive() {
@@ -69,6 +86,75 @@ final class AppModel: ObservableObject {
         if keepAliveEnabled { KeepAlive.shared.start() }
         ensureHubActivity()
         startStreamIfNeeded()
+        UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in }
+    }
+
+    func didEnterBackground() {
+        AppModel.scheduleBackgroundRefresh()
+    }
+
+    /// Tapping the Live Activity lands here; hand off to the Claude app.
+    func openClaude() {
+        guard openClaudeOnTap else { return }
+        let app = UIApplication.shared
+        guard let scheme = URL(string: "claude://"), let web = URL(string: "https://claude.ai/code") else { return }
+        app.open(scheme, options: [:]) { ok in
+            // No custom scheme? The claude.ai universal link opens the Claude app if it's installed.
+            if !ok { app.open(web, options: [:], completionHandler: nil) }
+        }
+    }
+
+    // MARK: staying live without opening the app
+
+    /// Every 2 minutes while running: keep audio alive, keep the stream connected,
+    /// and keep a Live Activity running (replacing it before iOS's ~8 h limit).
+    private func startMaintenance() {
+        maintenanceTask?.cancel()
+        maintenanceTask = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 120 * 1_000_000_000)
+                guard let self else { return }
+                if self.keepAliveEnabled, !KeepAlive.shared.isRunning { KeepAlive.shared.start() }
+                self.startStreamIfNeeded()
+                await self.rotateHubIfOld()
+                if self.liveActivities().isEmpty { _ = self.ensureHubActivity() }
+            }
+        }
+    }
+
+    /// Background App Refresh: if iOS suspended us, catch up on missed events and restart everything.
+    func backgroundCatchUp() async {
+        if keepAliveEnabled { KeepAlive.shared.start() }
+        startStreamIfNeeded()
+        guard let p = pairing, let key = p.symmetricKey,
+              var comps = URLComponents(string: "\(p.server)/\(p.topic)/json") else { return }
+        comps.queryItems = [
+            URLQueryItem(name: "poll", value: "1"),
+            URLQueryItem(name: "since", value: lastMessageId ?? "20m"),
+        ]
+        guard let url = comps.url,
+              let result = try? await URLSession.shared.data(from: url) else { return }
+        for line in String(decoding: result.0, as: UTF8.self).split(separator: "\n") {
+            handleLine(String(line), key: key)
+        }
+        if liveActivities().isEmpty { _ = ensureHubActivity() }
+        await refreshActivity(alert: false)
+    }
+
+    static func scheduleBackgroundRefresh() {
+        let req = BGAppRefreshTaskRequest(identifier: refreshTaskId)
+        req.earliestBeginDate = Date(timeIntervalSinceNow: 15 * 60)
+        try? BGTaskScheduler.shared.submit(req)
+    }
+
+    private func notifyRestartNeeded() {
+        if let last = lastRestartNotice, Date().timeIntervalSince(last) < 3600 { return }
+        lastRestartNotice = Date()
+        let content = UNMutableNotificationContent()
+        content.title = "Agent Island paused"
+        content.body = "iOS stopped the Live Activity. Tap to turn it back on."
+        let req = UNNotificationRequest(identifier: "restart-needed", content: content, trigger: nil)
+        UNUserNotificationCenter.current().add(req)
     }
 
     func pair(with link: String) -> Bool {
@@ -210,33 +296,64 @@ final class AppModel: ObservableObject {
 
     // MARK: Live Activity
 
-    func ensureHubActivity() {
+    private func liveActivities() -> [Activity<AgentActivityAttributes>] {
+        Activity<AgentActivityAttributes>.activities.filter {
+            $0.activityState == .active || $0.activityState == .stale
+        }
+    }
+
+    /// Makes sure exactly one hub Live Activity is running. Returns false if none could be started.
+    @discardableResult
+    func ensureHubActivity() -> Bool {
         guard ActivityAuthorizationInfo().areActivitiesEnabled else {
             activityStatus = "Live Activities are off — enable them in Settings › Agent Island"
-            return
+            return false
         }
-        let existing = Activity<AgentActivityAttributes>.activities
-        let live = existing.filter { $0.activityState == .active || $0.activityState == .stale }
-        if let keep = live.first {
+        let live = liveActivities()
+        if let keep = live.first(where: { $0.id == hub?.id }) ?? live.first {
             hub = keep
-            for extra in live.dropFirst() { Task { await extra.end(nil, dismissalPolicy: .immediate) } }
+            for extra in live where extra.id != keep.id {
+                Task { await extra.end(nil, dismissalPolicy: .immediate) }
+            }
             activityStatus = "Running"
+            if hubStartedAt == nil { hubStartedAt = Date() }
             Task { await refreshActivity(alert: false, force: true) }
-            return
+            return true
         }
-        // Starting requires the app to be in the foreground (iOS rule) — this runs on open.
+        return startNewHub()
+    }
+
+    /// iOS normally only allows this in the foreground; we also try from the background
+    /// (the app is kept alive), and fall back to a notification asking for one tap.
+    private func startNewHub() -> Bool {
+        let state = currentState()
         do {
-            let state = currentState()
             hub = try Activity.request(
                 attributes: AgentActivityAttributes(title: "Claude Code"),
                 content: ActivityContent(state: state, staleDate: nil),
                 pushType: nil
             )
             lastShown = state
+            hubStartedAt = Date()
             activityStatus = "Running"
             addLog("Live Activity started")
+            return true
         } catch {
-            activityStatus = "Couldn't start: \(error.localizedDescription)"
+            activityStatus = "Stopped — open the app to restart it"
+            addLog("Couldn't start Live Activity: \(error.localizedDescription)")
+            if UIApplication.shared.applicationState != .active { notifyRestartNeeded() }
+            return false
+        }
+    }
+
+    /// Replace the hub before iOS's ~8 h cutoff — preferably while nothing is running.
+    private func rotateHubIfOld() async {
+        guard let old = hub, let started = hubStartedAt else { return }
+        let age = Date().timeIntervalSince(started)
+        guard age > 7 * 3600, currentState().phase == .idle || age > 7.75 * 3600 else { return }
+        if startNewHub() {
+            await old.end(nil, dismissalPolicy: .immediate)
+            addLog("Live Activity renewed")
         }
     }
 
@@ -251,10 +368,12 @@ final class AppModel: ObservableObject {
     private func refreshActivity(alert: Bool, force: Bool = false) async {
         let state = currentState()
         updateDoneTimer(for: state)
-        guard let hub, hub.activityState == .active || hub.activityState == .stale else {
-            activityStatus = "Stopped — open the app to restart it"
-            return
+        if hub == nil || !(hub!.activityState == .active || hub!.activityState == .stale) {
+            // iOS ended it (8 h limit, user swiped it away…) — try to bring it back right away.
+            hub = nil
+            guard ensureHubActivity() else { return }
         }
+        guard let hub else { return }
         if !force, let last = lastShown, last == state { return }
 
         var alertConfig: AlertConfiguration?

@@ -67,6 +67,7 @@ struct StatusView: View {
                 Text("Needed for live updates while the phone is locked. Uses a little extra battery.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
+                Toggle("Tapping the island opens Claude", isOn: $model.openClaudeOnTap)
             }
 
             Section("Sessions") {
