@@ -89,6 +89,8 @@ final class LocationKeepAlive: NSObject, CLLocationManagerDelegate {
 
     private let manager = CLLocationManager()
     private var wanted = false
+    /// iOS 17's official "keep my background location session alive" object.
+    private var backgroundSession: CLBackgroundActivitySession?
 
     var statusText: String {
         switch manager.authorizationStatus {
@@ -123,12 +125,18 @@ final class LocationKeepAlive: NSObject, CLLocationManagerDelegate {
     func stop() {
         wanted = false
         manager.stopUpdatingLocation()
+        backgroundSession?.invalidate()
+        backgroundSession = nil
     }
 
     private func begin() {
         manager.allowsBackgroundLocationUpdates = true
         manager.showsBackgroundLocationIndicator = false
         manager.startUpdatingLocation()
+        // Must be created while in the foreground; it keeps background location going.
+        if backgroundSession == nil {
+            backgroundSession = CLBackgroundActivitySession()
+        }
     }
 
     func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {

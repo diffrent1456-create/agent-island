@@ -62,6 +62,13 @@ struct StatusView: View {
         List {
             Section("Status") {
                 LabeledContent("Connection", value: model.connection)
+                LabeledContent("Last update from PC") {
+                    if let at = model.lastEventAt {
+                        Text("\(at, style: .relative) ago")
+                    } else {
+                        Text("None yet")
+                    }
+                }
                 LabeledContent("Live Activity", value: model.activityStatus)
                 Toggle("Keep running in background", isOn: $model.keepAliveEnabled)
                 Text("Needed for live updates while the phone is locked. Uses a little extra battery.")

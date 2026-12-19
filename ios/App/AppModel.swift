@@ -74,6 +74,10 @@ final class AppModel: ObservableObject {
         refreshKeepAliveStatus()
     }
 
+    /// When the phone last received a status update from the PC (shown in the app).
+    @Published var lastEventAt: Date?
+    private var lastStreamActivity = Date()
+
     // Suspension detector: a heartbeat every 10 s; a big gap means iOS froze the app.
     private var heartbeatTask: Task<Void, Never>?
     private var lastBeat = Date()
@@ -93,6 +97,13 @@ final class AppModel: ObservableObject {
                     self.addLog("⚠︎ iOS suspended the app for \(Int(gap)) s (from \(f.string(from: self.lastBeat)))")
                 }
                 self.lastBeat = now
+                // Watchdog: ntfy sends a keepalive every ~45 s. Silence for 100 s means the
+                // connection died quietly (common on Wi-Fi while locked) — reconnect now.
+                if self.pairing != nil, self.connection == "Connected",
+                   now.timeIntervalSince(self.lastStreamActivity) > 100 {
+                    self.addLog("Connection went quiet — reconnecting")
+                    self.restartStream()
+                }
             }
         }
     }
@@ -268,6 +279,7 @@ final class AppModel: ObservableObject {
                     throw URLError(.badServerResponse)
                 }
                 connection = "Connected"
+                lastStreamActivity = Date()
                 backoff = 1
                 for try await line in bytes.lines {
                     if Task.isCancelled { return }
@@ -284,6 +296,7 @@ final class AppModel: ObservableObject {
     }
 
     private func handleLine(_ line: String, key: SymmetricKey) {
+        lastStreamActivity = Date() // any line, including ntfy's 45 s keepalives
         guard let data = line.data(using: .utf8),
               let msg = try? JSONDecoder().decode(NtfyMessage.self, from: data),
               msg.event == "message", let body = msg.message else { return }
@@ -300,6 +313,7 @@ final class AppModel: ObservableObject {
     // MARK: session state
 
     func apply(_ e: AgentEvent) {
+        lastEventAt = Date()
         let now = e.date
         var s = sessions[e.sid] ?? SessionInfo(
             id: e.sid, project: e.project ?? "Claude Code", phase: .idle,
@@ -494,7 +508,8 @@ final class AppModel: ObservableObject {
 
         var alertConfig: AlertConfiguration?
         let phaseChanged = lastShown?.phase != state.phase || lastShown?.project != state.project
-        if alert, phaseChanged, state.phase == .attention || state.phase == .done {
+        // Only "Needs you" pops the island open; "Done" just switches to ✓ quietly.
+        if alert, phaseChanged, state.phase == .attention {
             let title = state.phase == .attention ? "\(state.project) needs you" : "\(state.project) is done"
             alertConfig = AlertConfiguration(
                 title: "\(title)",
