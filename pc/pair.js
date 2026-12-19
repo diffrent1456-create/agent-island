@@ -37,9 +37,8 @@ async function main() {
     await new Promise((r) => setTimeout(r, 6000));
     await send('tool', 'Bash: npm test');
     await new Promise((r) => setTimeout(r, 6000));
+    // No "end" here: let the app's Done timing (15 s after unlock) clear it.
     await send('done', 'Done');
-    await new Promise((r) => setTimeout(r, 4000));
-    await send('end', '');
     return;
   }
 
