@@ -11,6 +11,8 @@ struct SessionInfo: Identifiable, Equatable {
     var prompt: String
     var startedAt: Date
     var updatedAt: Date
+    /// "Done" was shown long enough and has been cleared from the island.
+    var dismissed = false
 }
 
 @MainActor
@@ -27,8 +29,13 @@ final class AppModel: ObservableObject {
         }
     }
 
+    /// How long "Done" stays in the island once the phone is unlocked.
+    private let doneDisplaySeconds: UInt64 = 15
+
     private var streamTask: Task<Void, Never>?
-    private var refreshTask: Task<Void, Never>?
+    private var doneTimer: Task<Void, Never>?
+    private var waitingForUnlock = false
+    private var doneKey: Date?
     private var hub: Activity<AgentActivityAttributes>?
     private var lastShown: AgentActivityAttributes.ContentState?
     private var lastMessageId: String? {
@@ -50,7 +57,15 @@ final class AppModel: ObservableObject {
 
     // MARK: lifecycle
 
+    init() {
+        LockMonitor.shared.onChange = { [weak self] locked in
+            Task { @MainActor in self?.lockChanged(locked) }
+        }
+        LockMonitor.shared.start()
+    }
+
     func didBecomeActive() {
+        lockChanged(false)
         if keepAliveEnabled { KeepAlive.shared.start() }
         ensureHubActivity()
         startStreamIfNeeded()
@@ -157,6 +172,7 @@ final class AppModel: ObservableObject {
         case "done":
             s.phase = .done
             s.detail = "Done"
+            s.dismissed = false
         case "end":
             sessions[e.sid] = nil
             addLog("\(s.project): session ended")
@@ -181,7 +197,7 @@ final class AppModel: ObservableObject {
         let pick: SessionInfo? =
             all.filter { $0.phase == .attention }.max(by: { $0.updatedAt < $1.updatedAt })
             ?? working.max(by: { $0.updatedAt < $1.updatedAt })
-            ?? all.filter { $0.phase == .done && now.timeIntervalSince($0.updatedAt) < 120 }
+            ?? all.filter { $0.phase == .done && !$0.dismissed }
                 .max(by: { $0.updatedAt < $1.updatedAt })
 
         guard let s = pick else { return .idle(sessionCount: all.count) }
@@ -234,7 +250,7 @@ final class AppModel: ObservableObject {
 
     private func refreshActivity(alert: Bool, force: Bool = false) async {
         let state = currentState()
-        scheduleDoneExpiry(for: state)
+        updateDoneTimer(for: state)
         guard let hub, hub.activityState == .active || hub.activityState == .stale else {
             activityStatus = "Stopped — open the app to restart it"
             return
@@ -255,14 +271,58 @@ final class AppModel: ObservableObject {
         await hub.update(ActivityContent(state: state, staleDate: nil), alertConfiguration: alertConfig)
     }
 
-    /// "Done" is shown for 2 minutes, then the island falls back to whatever is next (or idle).
-    private func scheduleDoneExpiry(for state: AgentActivityAttributes.ContentState) {
-        refreshTask?.cancel()
-        guard state.phase == .done else { return }
-        refreshTask = Task { [weak self] in
-            try? await Task.sleep(nanoseconds: 125 * 1_000_000_000)
+    // MARK: "Done" timing
+    //
+    // Unlocked: "Done" stays 15 s, then the island clears.
+    // Locked:   "Done" stays until the phone is unlocked, then 15 s more.
+    // Locking again before the 15 s are up pauses it until the next unlock.
+
+    private func updateDoneTimer(for state: AgentActivityAttributes.ContentState) {
+        guard state.phase == .done else {
+            doneTimer?.cancel()
+            doneTimer = nil
+            waitingForUnlock = false
+            doneKey = nil
+            return
+        }
+        // Same "Done" we're already handling — leave its timer alone.
+        if doneKey == state.updatedAt, doneTimer != nil || waitingForUnlock { return }
+        doneKey = state.updatedAt
+        doneTimer?.cancel()
+        doneTimer = nil
+        if LockMonitor.shared.isLocked {
+            waitingForUnlock = true
+        } else {
+            startDoneTimer()
+        }
+    }
+
+    private func startDoneTimer() {
+        waitingForUnlock = false
+        doneTimer?.cancel()
+        doneTimer = Task { [weak self] in
+            guard let self else { return }
+            try? await Task.sleep(nanoseconds: self.doneDisplaySeconds * 1_000_000_000)
             guard !Task.isCancelled else { return }
-            await self?.refreshActivity(alert: false)
+            self.doneTimer = nil
+            self.doneKey = nil
+            for (id, s) in self.sessions where s.phase == .done {
+                self.sessions[id]?.dismissed = true
+            }
+            await self.refreshActivity(alert: false)
+        }
+    }
+
+    private func lockChanged(_ locked: Bool) {
+        if locked {
+            // Phone locked before the 15 s ran out: keep "Done" until the next unlock.
+            if doneTimer != nil {
+                doneTimer?.cancel()
+                doneTimer = nil
+                waitingForUnlock = true
+            }
+        } else if waitingForUnlock {
+            startDoneTimer()
         }
     }
 

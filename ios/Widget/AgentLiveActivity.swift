@@ -54,13 +54,20 @@ struct AgentLiveActivity: Widget {
                     .padding(.horizontal, 4)
                 }
             } compactLeading: {
-                PhaseIcon(phase: s.phase, size: 14)
+                // Idle = nothing in the island (it looks like a normal, empty island).
+                if s.phase != .idle {
+                    PhaseIcon(phase: s.phase, size: 14)
+                }
             } compactTrailing: {
-                TrailingStatus(state: s)
-                    .font(.system(size: 13, weight: .semibold, design: .rounded))
-                    .frame(maxWidth: 46)
+                if s.phase != .idle {
+                    TrailingStatus(state: s)
+                        .font(.system(size: 13, weight: .semibold, design: .rounded))
+                        .frame(maxWidth: 46)
+                }
             } minimal: {
-                PhaseIcon(phase: s.phase, size: 14)
+                if s.phase != .idle {
+                    PhaseIcon(phase: s.phase, size: 14)
+                }
             }
             .keylineTint(s.phase.color)
         }
