@@ -23,9 +23,9 @@ Never file contents or full prompts.
 ### 1. PC (Claude Code plugin)
 
 ```powershell
-claude plugin marketplace add C:\Users\godzi\Projects\agent-island\pc
+claude plugin marketplace add <path-to>\agent-island\pc
 claude plugin install agent-island@agent-island-local
-node C:\Users\godzi\Projects\agent-island\pc\pair.js
+node <path-to>\agent-island\pc\pair.js
 ```
 
 `pair.js` creates `~/.agent-island/config.json` (topic + key) and prints an `agentisland://pair?…` link.
@@ -40,7 +40,7 @@ node C:\Users\godzi\Projects\agent-island\pc\pair.js
 ### 3. Test
 
 ```powershell
-node C:\Users\godzi\Projects\agent-island\pc\pair.js --test
+node <path-to>\agent-island\pc\pair.js --test
 ```
 
 ## Notes & limits
