@@ -95,7 +95,7 @@ final class LocationKeepAlive: NSObject, CLLocationManagerDelegate {
     var statusText: String {
         switch manager.authorizationStatus {
         case .authorizedAlways: return "Always (best)"
-        case .authorizedWhenInUse: return "While Using — choose Always"
+        case .authorizedWhenInUse: return "Off — set Location to Always in Settings"
         case .denied, .restricted: return "Denied — allow in Settings"
         case .notDetermined: return "Not asked yet"
         @unknown default: return "Unknown"
@@ -113,13 +113,20 @@ final class LocationKeepAlive: NSObject, CLLocationManagerDelegate {
         case .notDetermined:
             manager.requestAlwaysAuthorization()
         case .authorizedWhenInUse:
+            // With only "While Using", iOS shows a blue location pill in the Dynamic Island
+            // whenever we run in the background — so don't use location until it's "Always".
             manager.requestAlwaysAuthorization()
-            begin()
+            halt()
         case .authorizedAlways:
             begin()
         default:
-            break
+            halt()
         }
+    }
+
+    private func halt() {
+        manager.stopUpdatingLocation()
+        manager.allowsBackgroundLocationUpdates = false
     }
 
     func stop() {
@@ -142,8 +149,8 @@ final class LocationKeepAlive: NSObject, CLLocationManagerDelegate {
     func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
         guard wanted else { return }
         switch manager.authorizationStatus {
-        case .authorizedAlways, .authorizedWhenInUse: begin()
-        default: break
+        case .authorizedAlways: begin()
+        default: halt() // "While Using" would pin a blue pill in the island
         }
     }
 
