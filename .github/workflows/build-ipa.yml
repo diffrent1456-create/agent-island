@@ -36,6 +36,8 @@ jobs:
             -destination 'generic/platform=iOS' \
             -derivedDataPath build \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            MARKETING_VERSION="1.0.${{ github.run_number }}" \
+            CURRENT_PROJECT_VERSION="${{ github.run_number }}" \
             build | tee xcodebuild.log | grep -E "error:|warning: .*deprecated|BUILD (SUCCEEDED|FAILED)" || true
           test -d build/Build/Products/Release-iphoneos/AgentIsland.app
 
@@ -52,12 +54,53 @@ jobs:
           name: AgentIsland-ipa
           path: AgentIsland.ipa
 
+      # AltStore-format source so Feather can add this repo under "Add Source" and see updates.
+      # Stable URL: https://github.com/<owner>/<repo>/releases/latest/download/source.json
+      - name: Write AltStore source
+        env:
+          REPO: ${{ github.repository }}
+          RUN: ${{ github.run_number }}
+        run: |
+          SIZE=$(stat -f%z AgentIsland.ipa)
+          DATE=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+          VERSION="1.0.${RUN}"
+          URL="https://github.com/${REPO}/releases/download/build-${RUN}/AgentIsland.ipa"
+          ICON="https://raw.githubusercontent.com/${REPO}/main/ios/App/Assets.xcassets/AppIcon.appiconset/icon.png"
+          DESC="Shows what Claude Code on your PC is doing in the Dynamic Island and on the Lock Screen."
+          jq -n --arg url "$URL" --arg icon "$ICON" --arg ver "$VERSION" --arg build "$RUN" \
+                --arg date "$DATE" --argjson size "$SIZE" --arg desc "$DESC" --arg repo "$REPO" '{
+            name: "Agent Island",
+            identifier: "com.agentisland.source",
+            subtitle: "Claude Code in your Dynamic Island",
+            iconURL: $icon,
+            website: ("https://github.com/" + $repo),
+            apps: [{
+              name: "Agent Island",
+              bundleIdentifier: "com.agentisland.app",
+              developerName: "Agent Island",
+              subtitle: "Claude Code in your Dynamic Island",
+              localizedDescription: $desc,
+              iconURL: $icon,
+              tintColor: "D97757",
+              category: "developer",
+              versions: [{
+                version: $ver, buildVersion: $build, date: $date,
+                localizedDescription: ("Build " + $build),
+                downloadURL: $url, size: $size, minOSVersion: "17.0"
+              }],
+              version: $ver, versionDate: $date, versionDescription: ("Build " + $build),
+              downloadURL: $url, size: $size
+            }],
+            news: []
+          }' > source.json
+          cat source.json
+
       - name: Publish release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           TAG="build-${{ github.run_number }}"
-          gh release create "$TAG" AgentIsland.ipa \
+          gh release create "$TAG" AgentIsland.ipa source.json --latest \
             --title "Agent Island $TAG" \
             --notes "Unsigned build from ${{ github.sha }}. Sign and install with Feather."
 
