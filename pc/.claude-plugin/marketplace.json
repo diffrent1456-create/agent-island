@@ -1,0 +1,5 @@
+{
+  "name": "agent-island-local",
+  "owner": { "name": "local" },
+  "plugins": [{ "name": "agent-island", "source": "./" }]
+}

@@ -1,0 +1,6 @@
+{
+  "name": "agent-island",
+  "version": "1.0.0",
+  "description": "Shows what Claude Code is doing in the iPhone Dynamic Island / Lock Screen via the Agent Island app. Events are end-to-end encrypted and relayed through ntfy.",
+  "license": "MIT"
+}

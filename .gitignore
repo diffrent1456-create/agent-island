@@ -1,0 +1,8 @@
+*.xcodeproj/
+build/
+Payload/
+*.ipa
+ios/App/Info.plist
+ios/Widget/Info.plist
+.DS_Store
+pair-qr.*
